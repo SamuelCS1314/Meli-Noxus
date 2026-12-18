@@ -11,6 +11,7 @@ import pytest
 
 API = "http://127.0.0.1:8000/api"
 API_N8N_FORA = "http://127.0.0.1:8001/api"
+API_SEM_WHATSAPP = "http://127.0.0.1:8002/api"
 SUPA = "http://127.0.0.1:54321"
 N8N = "http://127.0.0.1:5679"
 CALLBACK = "segredo-callback-local-de-teste-com-mais-de-32-caracteres"
@@ -132,7 +133,7 @@ def test_cadastro_duplicado_nao_expoe_dados():
     outro = dict(dados, nome="Outra Pessoa", telefone="(31) 91111-2222", id_rota=1)
     r = httpx.post(f"{API}/fretado/cadastro", json=outro, headers=ip_novo())
     assert r.status_code == 200
-    assert r.json() == {"status": "ja_cadastrado"}
+    assert r.json() == {"status": "ja_cadastrado", "whatsapp": True}
     # envio ainda pendente há menos de 2 min: não reenvia (evita spam no WhatsApp da pessoa)
     assert len(recebidos()) == antes
     cpf = dados["cpf"].replace(".", "").replace("-", "")
@@ -146,7 +147,7 @@ def test_cadastro_duplicado_reenvia_para_o_numero_original_quando_houve_erro():
     assert r.json()["envio"] == "erro"
     antes = len(recebidos())
     r = httpx.post(f"{API}/fretado/cadastro", json=dict(dados, telefone="(11) 95555-4444"), headers=ip_novo())
-    assert r.json() == {"status": "ja_cadastrado"}
+    assert r.json() == {"status": "ja_cadastrado", "whatsapp": True}
     assert len(recebidos()) == antes + 1
     assert recebidos()[-1]["telefone"] == "+5511977776666"  # número do 1º cadastro, não o digitado agora
 
@@ -340,3 +341,45 @@ def test_chave_publica_sozinha_nao_acessa_nada():
     assert r.status_code in (401, 403)
     r = httpx.post(f"{SUPA}/rest/v1/rpc/definir_segredo", headers=h, json={"p_nome": "api", "p_valor": "x" * 40})
     assert r.status_code == 404
+
+
+# ---------- 4. Modo sem WhatsApp (sem N8N_WEBHOOK_URL) ----------
+
+def test_config_informa_se_o_whatsapp_esta_ligado():
+    assert httpx.get(f"{API}/fretado/config").json() == {"whatsapp": True}
+    assert httpx.get(f"{API_SEM_WHATSAPP}/fretado/config").json() == {"whatsapp": False}
+
+
+def test_sem_whatsapp_mostra_qr_na_tela_e_nao_chama_n8n():
+    antes = len(recebidos())
+    dados = cadastro(nome="Lucas Sem Zap")
+    r = httpx.post(f"{API_SEM_WHATSAPP}/fretado/cadastro", json=dados, headers=ip_novo())
+    assert r.status_code == 200, r.text
+    corpo = r.json()
+    assert corpo["status"] == "cadastrado" and corpo["whatsapp"] is False and corpo["envio"] == "desligado"
+    token = token_de(dados["cpf"])
+    assert corpo["qr_code_url"] == f"/api/fretado/qr/{token}.png"
+    img = httpx.get(f"http://127.0.0.1:8002{corpo['qr_code_url']}")
+    assert img.status_code == 200 and img.content[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(recebidos()) == antes  # nada foi enviado ao n8n
+    cpf = dados["cpf"].replace(".", "").replace("-", "")
+    st = sql("select e.status || '|' || e.tentativas from envios_mensagem e join participantes_fretado p "
+             f"using (id_participante) where p.cpf='{cpf}'")
+    assert st == "pendente|0"  # não marca erro nem conta tentativa
+
+    # cadastro repetido NUNCA devolve o QR Code (quem sabe só o CPF não pega o QR de outra pessoa)
+    r2 = httpx.post(f"{API_SEM_WHATSAPP}/fretado/cadastro", json=dict(dados, nome="Outra Pessoa"), headers=ip_novo())
+    assert r2.json() == {"status": "ja_cadastrado", "whatsapp": False}
+
+
+def test_sem_whatsapp_gestao_mostra_qr_e_bloqueia_reenvio():
+    dados = cadastro(nome="Paula Gestao Qr")
+    assert httpx.post(f"{API_SEM_WHATSAPP}/fretado/cadastro", json=dados, headers=ip_novo()).status_code == 200
+    cab = {"Authorization": f"Bearer {login('admin@teste.com')}"}
+    lista = httpx.get(f"{API_SEM_WHATSAPP}/fretado/gestao/participantes?id_evento=1&id_rota=1", headers=cab).json()
+    p = next(x for x in lista if x["cpf"] == dados["cpf"].replace(".", "").replace("-", ""))
+    assert p["qr_code_url"] == f"/api/fretado/qr/{token_de(dados['cpf'])}.png" and "token" not in p
+    r = httpx.post(f"{API_SEM_WHATSAPP}/fretado/gestao/participantes/{p['id_participante']}/reenviar", headers=cab)
+    assert r.status_code == 409
+    r = httpx.post(f"{API_SEM_WHATSAPP}/fretado/gestao/reenviar-erros?id_evento=1&id_rota=1", headers=cab)
+    assert r.status_code == 409

@@ -687,3 +687,16 @@ body {
   min-height: 56px; border: none; border-radius: 10px; background: #22C55E; color: #000; font-weight: 900; font-size: 1.05rem; padding: 0 0.9rem;
 }
 .ta-mot-busca-ok { color: #4ADE80; font-weight: 800; text-align: right; }
+
+/* QR Code na tela (modo sem WhatsApp) */
+.ta-pub-qr { text-align: center; }
+.ta-pub-qr-img {
+  width: 100%;
+  max-width: 300px;
+  aspect-ratio: 1 / 1;
+  background: #fff;
+  border: 3px solid #111;
+  border-radius: 12px;
+  padding: 8px;
+  image-rendering: pixelated;
+}

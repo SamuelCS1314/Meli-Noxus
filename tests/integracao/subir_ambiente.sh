@@ -36,8 +36,9 @@ export API_RPC_SECRET=segredo-api-local-de-teste-com-mais-de-32-caracteres
 export N8N_WEBHOOK_SECRET=segredo-webhook-local-de-teste-com-mais-de-32-caracteres
 export N8N_CALLBACK_SECRET=segredo-callback-local-de-teste-com-mais-de-32-caracteres
 export PUBLIC_API_URL=http://127.0.0.1:8000 FRETADO_TIMEOUT_WEBHOOK=3
-# API 8000: n8n no ar | API 8001: n8n fora do ar (porta fechada)
+# API 8000: n8n no ar | API 8001: n8n fora do ar (porta fechada) | API 8002: modo sem WhatsApp
 (cd "$RAIZ" && exec env N8N_WEBHOOK_URL=http://127.0.0.1:5679/webhook/fretado-qrcode setsid "$PY" -m uvicorn Api:app --port 8000) > /tmp/teste-api.log 2>&1 < /dev/null &
 (cd "$RAIZ" && exec env N8N_WEBHOOK_URL=http://127.0.0.1:5999/webhook/fretado-qrcode setsid "$PY" -m uvicorn Api:app --port 8001) > /tmp/teste-api-off.log 2>&1 < /dev/null &
+(cd "$RAIZ" && exec env N8N_WEBHOOK_URL= setsid "$PY" -m uvicorn Api:app --port 8002) > /tmp/teste-api-sem-whatsapp.log 2>&1 < /dev/null &
 sleep 4
 curl -sf http://127.0.0.1:8000/api/fretado/viagens >/dev/null && echo "Ambiente de teste no ar."

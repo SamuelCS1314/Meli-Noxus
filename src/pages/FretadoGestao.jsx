@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, Card, Container, Spinner, Table } from 'react-bootstrap';
+import { Alert, Button, Card, Container, Modal, Spinner, Table } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Bus, Copy, ExternalLink, RefreshCw, Send } from 'lucide-react';
+import { ArrowLeft, Bus, Copy, Download, ExternalLink, QrCode, RefreshCw, Send } from 'lucide-react';
 import { apiFetch } from '../services/api';
-import { formatarCelular, formatarCpf, formatarDataBr, formatarHora } from '../utils/fretado';
+import { formatarCelular, formatarCpf, formatarDataBr, formatarHora, urlDaApi } from '../utils/fretado';
 
 const ROTULO_ENVIO = {
   enviado: { texto: 'Enviado', classe: 'ta-status-ativo' },
@@ -108,6 +108,12 @@ function Participantes({ viagem, onVoltar, onCopiar, aviso }) {
   const [erro, setErro] = useState('');
   const [msg, setMsg] = useState('');
   const [ocupado, setOcupado] = useState(null);
+  const [whatsapp, setWhatsapp] = useState(true); // false = modo sem WhatsApp
+  const [qr, setQr] = useState(null); // participante cujo QR Code está aberto
+
+  useEffect(() => {
+    apiFetch('/fretado/config').then((c) => setWhatsapp(!!c?.whatsapp)).catch(() => {});
+  }, []);
 
   const carregar = useCallback(() => {
     setErro('');
@@ -149,11 +155,19 @@ function Participantes({ viagem, onVoltar, onCopiar, aviso }) {
         <div className="d-flex gap-2 flex-wrap">
           <Button size="sm" variant="outline-dark" onClick={() => onCopiar(viagem)}><Copy size={16} className="me-1" /> Copiar link de cadastro</Button>
           <Button size="sm" variant="outline-dark" onClick={carregar}><RefreshCw size={16} className="me-1" /> Atualizar</Button>
-          <Button size="sm" variant="warning" disabled={!comErro || ocupado} onClick={reenviarErros}>
-            <Send size={16} className="me-1" /> Reenviar com erro ({comErro})
-          </Button>
+          {whatsapp && (
+            <Button size="sm" variant="warning" disabled={!comErro || ocupado} onClick={reenviarErros}>
+              <Send size={16} className="me-1" /> Reenviar com erro ({comErro})
+            </Button>
+          )}
         </div>
       </div>
+      {!whatsapp && (
+        <Alert variant="info">
+          Envio pelo WhatsApp desligado: cada participante vê e salva o QR Code na tela, logo depois do cadastro.
+          Se alguém perder, toque em <QrCode size={16} /> para mostrar ou baixar o QR Code dessa pessoa.
+        </Alert>
+      )}
       {aviso && <Alert variant="success" className="text-break">{aviso}</Alert>}
       {msg && <Alert variant="success" dismissible onClose={() => setMsg('')}>{msg}</Alert>}
       {erro && <Alert variant="danger" dismissible onClose={() => setErro('')}>{erro}</Alert>}
@@ -163,7 +177,7 @@ function Participantes({ viagem, onVoltar, onCopiar, aviso }) {
             <div className="table-responsive">
               <Table hover className="ta-table align-middle mb-0">
                 <thead>
-                  <tr><th>Nome</th><th>CPF</th><th>Celular</th><th>Ponto</th><th>WhatsApp</th><th>Ida</th><th>Volta</th><th /></tr>
+                  <tr><th>Nome</th><th>CPF</th><th>Celular</th><th>Ponto</th>{whatsapp && <th>WhatsApp</th>}<th>Ida</th><th>Volta</th><th /></tr>
                 </thead>
                 <tbody>
                   {lista.length === 0 && <tr><td colSpan={8} className="text-muted">Ninguém cadastrado ainda.</td></tr>}
@@ -175,18 +189,23 @@ function Participantes({ viagem, onVoltar, onCopiar, aviso }) {
                         <td className="text-nowrap">{formatarCpf(p.cpf)}</td>
                         <td className="text-nowrap">{formatarCelular(p.telefone)}</td>
                         <td>{p.ponto}</td>
-                        <td>
+                        {whatsapp && <td>
                           <span className={`ta-status ${st.classe}`} title={p.envio?.ultimo_erro || ''}>{st.texto}</span>
                           {p.envio?.status === 'erro' && p.envio?.ultimo_erro && <div className="ta-card-sub text-danger">{p.envio.ultimo_erro}</div>}
                           {p.envio?.tentativas > 1 && <div className="ta-card-sub">{p.envio.tentativas} tentativas</div>}
-                        </td>
+                        </td>}
                         <td>{p.ida_em ? formatarHora(p.ida_em) : '-'}</td>
                         <td>{p.volta_em ? formatarHora(p.volta_em) : '-'}</td>
-                        <td className="text-end">
-                          <Button size="sm" variant="link" className="ta-acao" title="Reenviar QR Code pelo WhatsApp"
-                            disabled={!!ocupado} onClick={() => reenviar(p)}>
-                            {ocupado === p.id_participante ? <Spinner size="sm" animation="border" /> : <Send size={16} />}
+                        <td className="text-end text-nowrap">
+                          <Button size="sm" variant="link" className="ta-acao" title="Mostrar QR Code" onClick={() => setQr(p)}>
+                            <QrCode size={16} />
                           </Button>
+                          {whatsapp && (
+                            <Button size="sm" variant="link" className="ta-acao" title="Reenviar QR Code pelo WhatsApp"
+                              disabled={!!ocupado} onClick={() => reenviar(p)}>
+                              {ocupado === p.id_participante ? <Spinner size="sm" animation="border" /> : <Send size={16} />}
+                            </Button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -197,6 +216,20 @@ function Participantes({ viagem, onVoltar, onCopiar, aviso }) {
           )}
         </Card.Body>
       </Card>
+      <Modal show={!!qr} onHide={() => setQr(null)} centered>
+        <Modal.Header closeButton><Modal.Title className="h5">QR Code de {qr?.nome}</Modal.Title></Modal.Header>
+        <Modal.Body className="text-center">
+          {qr && <img src={urlDaApi(qr.qr_code_url)} alt={`QR Code de ${qr.nome}`} className="ta-pub-qr-img" />}
+          <div className="ta-card-sub mt-2">Mostre ao participante ou envie a imagem só para ele.</div>
+        </Modal.Body>
+        <Modal.Footer>
+          {qr && (
+            <Button as="a" href={urlDaApi(qr.qr_code_url)} download={`qr-code-${qr.id_participante}.png`} variant="dark">
+              <Download size={16} className="me-1" /> Baixar
+            </Button>
+          )}
+        </Modal.Footer>
+      </Modal>
     </Container>
   );
 }

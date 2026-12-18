@@ -16,6 +16,19 @@ Motorista (celular) ─► /motorista ─► lê o QR com a câmera ─► API �
 - O QR Code tem **só um token aleatório** de 64 caracteres. Não tem nome, telefone nem CPF.
 - Nenhum segredo fica no navegador. O n8n não acessa o banco: ele conversa só com a API.
 
+### Modo sem WhatsApp (gratuito, sem servidor)
+
+Se a variável `N8N_WEBHOOK_URL` **não existir** na Vercel, o sistema funciona sem n8n e sem WhatsApp:
+
+- logo depois do cadastro, o participante **vê o próprio QR Code na tela**, com os botões
+  **Baixar QR Code** e **Enviar para o meu WhatsApp** (compartilha a imagem pelo celular);
+- se a pessoa perder o QR Code, a equipe abre o menu **Fretado (QR Code)**, toca no ícone de QR Code
+  do participante e mostra ou baixa a imagem;
+- por segurança, um cadastro repetido (mesmo CPF) **não** mostra o QR Code de novo;
+- a leitura pelo motorista funciona igual.
+
+Para ligar o WhatsApp depois, basta criar `N8N_WEBHOOK_URL` na Vercel (seções 3 a 5) e publicar de novo.
+
 ---
 
 ## 1. Banco de dados (Supabase)
@@ -72,6 +85,30 @@ A Vercel já entrega o site em **HTTPS**, que é obrigatório para a câmera do 
 
 ## 3. Servidor do n8n e da Evolution API (self-hosted, com HTTPS)
 
+### Opção gratuita e automática (Oracle Cloud "Always Free")
+
+O script `n8n/servidor/instalar.sh` faz tudo sozinho numa máquina Ubuntu: instala o Docker,
+sobe n8n + Evolution API + HTTPS, importa e ativa o workflow com as credenciais e cria a
+instância do WhatsApp. Não precisa comprar domínio: ele usa o serviço gratuito sslip.io
+(`https://n8n.<ip-com-tracos>.sslip.io`).
+
+1. Crie uma conta em cloud.oracle.com (plano Always Free; pedem cartão só para verificação).
+2. **Compute → Instances → Create instance**:
+   - Image: **Ubuntu 24.04**; Shape: **Ampere VM.Standard.A1.Flex** com 2 OCPU e 12 GB
+     (gratuito). Se aparecer "Out of capacity", tente outro Availability Domain mais tarde.
+   - Em **Advanced options → Management → Cloud-init script**, cole o arquivo de instalação
+     (o `instalar.sh` com os segredos no início, ou rode depois por SSH:
+     `sudo N8N_WEBHOOK_SECRET=... N8N_CALLBACK_SECRET=... bash instalar.sh`).
+3. Libere as portas na rede da Oracle: na instância, abra a **Subnet → Security List →
+   Add Ingress Rules**: Source `0.0.0.0/0`, TCP, Destination Port `80,443`.
+4. Espere uns 10 minutos. O resumo fica em `/root/tahub-fretado-LEIA.txt`, com a URL do
+   webhook para a Vercel (`N8N_WEBHOOK_URL`) e o acesso ao painel da Evolution.
+5. Conecte o WhatsApp (seção 4) pelo painel `https://evo.<ip-com-tracos>.sslip.io/manager`.
+
+Com essa opção, as seções 3 (restante) e 5 já ficam feitas pelo script.
+
+### Opção com servidor e domínio próprios
+
 Você precisa de:
 - um servidor Linux (VPS) com Docker, por exemplo 2 vCPU e 4 GB de RAM;
 - dois subdomínios com **registro A** apontando para o IP do servidor, como `n8n.seudominio.com.br` e `evolution.seudominio.com.br`;
@@ -83,10 +120,10 @@ No servidor:
 mkdir -p ~/tahub-fretado && cd ~/tahub-fretado
 ```
 
-Copie para essa pasta os 3 arquivos de `n8n/servidor/` (`docker-compose.yml`, `Caddyfile` e `.env.servidor.example`). Depois:
+Copie para essa pasta os 3 arquivos de `n8n/servidor/` (`docker-compose.yml`, `Caddyfile` e `servidor.env.example`). Depois:
 
 ```
-cp .env.servidor.example .env
+cp servidor.env.example .env
 nano .env
 ```
 

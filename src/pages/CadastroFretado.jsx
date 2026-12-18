@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Card, Container, Form, Spinner } from 'react-bootstrap';
 import { Link, useParams } from 'react-router-dom';
-import { Bus, CheckCircle2, Info, MessageCircle, WifiOff } from 'lucide-react';
+import { Bus, CheckCircle2, Download, Info, MessageCircle, Share2, WifiOff } from 'lucide-react';
 import logo from '../assets/mercado-livre-logo.png';
 import {
-  ErroConexao, POLITICA_VERSAO, chamarPublico, formatarDataBr, mascaraCelular, mascaraCpf, validarCadastro,
+  ErroConexao, POLITICA_VERSAO, chamarPublico, urlDaApi, formatarDataBr, mascaraCelular, mascaraCpf, validarCadastro,
 } from '../utils/fretado';
 
 const VAZIO = { viagem: '', id_ponto: '', nome: '', cpf: '', telefone: '', email: '', consentimento: false, site: '' };
@@ -30,6 +30,7 @@ export default function CadastroFretado() {
   const [aviso, setAviso] = useState(null); // { tipo, texto }
   const [enviando, setEnviando] = useState(false);
   const [resultado, setResultado] = useState(null);
+  const [whatsapp, setWhatsapp] = useState(true); // false = modo sem WhatsApp (QR Code na tela)
   const travado = useRef(false); // bloqueia envio duplo mesmo com toque rápido
   const refs = useRef({});
 
@@ -43,6 +44,9 @@ export default function CadastroFretado() {
         : 'Não foi possível carregar as viagens agora.'));
   };
   useEffect(carregar, []);
+  useEffect(() => {
+    chamarPublico('/fretado/config').then((c) => setWhatsapp(!!c?.whatsapp)).catch(() => {});
+  }, []);
 
   const viagem = useMemo(
     () => (viagens || []).find((v) => `${v.id_evento}-${v.id_rota}` === form.viagem),
@@ -93,7 +97,7 @@ export default function CadastroFretado() {
           site: form.site,
         },
       });
-      setResultado({ ...r, telefone: form.telefone, viagem });
+      setResultado({ whatsapp: true, ...r, telefone: form.telefone, viagem });
       window.scrollTo(0, 0);
     } catch (err) {
       if (err instanceof ErroConexao) {
@@ -118,7 +122,9 @@ export default function CadastroFretado() {
       <Container className="ta-pub-container">
         <h1 className="ta-pub-titulo"><Bus size={28} aria-hidden="true" /> Cadastro do fretado</h1>
         <p className="ta-pub-texto">
-          Preencha seus dados. Você vai receber no <strong>WhatsApp</strong> um <strong>QR Code</strong> para mostrar ao motorista na hora de embarcar.
+          Preencha seus dados. {whatsapp
+            ? <>Você vai receber no <strong>WhatsApp</strong> um <strong>QR Code</strong> para mostrar ao motorista na hora de embarcar.</>
+            : <>No final, aparece o seu <strong>QR Code</strong> para salvar no celular e mostrar ao motorista na hora de embarcar.</>}
         </p>
 
         {erroCarga && (
@@ -245,6 +251,39 @@ export default function CadastroFretado() {
   );
 }
 
+function QrCodeNaTela({ url, nome }) {
+  const [aviso, setAviso] = useState('');
+  const compartilhar = async () => {
+    setAviso('');
+    try {
+      const blob = await (await fetch(url)).blob();
+      const arquivo = new File([blob], 'qr-code-fretado.png', { type: 'image/png' });
+      if (navigator.canShare?.({ files: [arquivo] })) {
+        await navigator.share({ files: [arquivo], title: 'QR Code do fretado' });
+      } else {
+        setAviso('Seu celular não permite compartilhar daqui. Use "Baixar QR Code" ou tire um print da tela.');
+      }
+    } catch (e) {
+      if (e?.name !== 'AbortError') setAviso('Não deu para compartilhar. Use "Baixar QR Code" ou tire um print da tela.');
+    }
+  };
+  return (
+    <div className="ta-pub-qr my-3">
+      <img src={url} alt={`QR Code de embarque de ${nome}`} className="ta-pub-qr-img" />
+      <p className="ta-pub-texto fw-bold mt-2 mb-2">Salve este QR Code agora (ou tire um print da tela).</p>
+      <div className="d-grid gap-2">
+        <Button as="a" href={url} download="qr-code-fretado.png" variant="dark" size="lg">
+          <Download size={22} aria-hidden="true" /> Baixar QR Code
+        </Button>
+        <Button variant="success" size="lg" onClick={compartilhar}>
+          <Share2 size={22} aria-hidden="true" /> Enviar para o meu WhatsApp
+        </Button>
+      </div>
+      {aviso && <Alert variant="warning" className="ta-pub-alerta text-start mt-2 mb-0">{aviso}</Alert>}
+    </div>
+  );
+}
+
 function TelaSucesso({ r }) {
   const jaCadastrado = r.status === 'ja_cadastrado';
   return (
@@ -257,19 +296,32 @@ function TelaSucesso({ r }) {
               <>
                 <Info size={64} className="text-primary mb-3" aria-hidden="true" />
                 <h1 className="ta-pub-titulo justify-content-center">Você já tem cadastro</h1>
-                <p className="ta-pub-texto">
-                  Este CPF já está cadastrado neste evento. O QR Code vai para o <strong>WhatsApp informado no primeiro cadastro</strong>.
-                </p>
-                <p className="ta-pub-texto">Se não encontrar a mensagem em alguns minutos, fale com a organização do evento.</p>
+                {r.whatsapp ? (
+                  <>
+                    <p className="ta-pub-texto">
+                      Este CPF já está cadastrado neste evento. O QR Code vai para o <strong>WhatsApp informado no primeiro cadastro</strong>.
+                    </p>
+                    <p className="ta-pub-texto">Se não encontrar a mensagem em alguns minutos, fale com a organização do evento.</p>
+                  </>
+                ) : (
+                  <p className="ta-pub-texto">
+                    Este CPF já está cadastrado neste evento. Use o QR Code que você salvou no primeiro cadastro. Se perdeu, fale com a organização do evento: eles conseguem mostrar o seu QR Code de novo.
+                  </p>
+                )}
               </>
             ) : (
               <>
                 <CheckCircle2 size={72} className="text-success mb-3" aria-hidden="true" />
                 <h1 className="ta-pub-titulo justify-content-center">Cadastro confirmado!</h1>
-                <p className="ta-pub-texto">
-                  {r.primeiro_nome}, seu QR Code vai chegar pelo <strong>WhatsApp</strong> no número <strong>{r.telefone}</strong>.
-                </p>
-                {r.envio === 'erro' ? (
+                {r.whatsapp ? (
+                  <p className="ta-pub-texto">
+                    {r.primeiro_nome}, seu QR Code vai chegar pelo <strong>WhatsApp</strong> no número <strong>{r.telefone}</strong>.
+                  </p>
+                ) : (
+                  <p className="ta-pub-texto">{r.primeiro_nome}, este é o seu QR Code de embarque:</p>
+                )}
+                {r.qr_code_url && !r.whatsapp && <QrCodeNaTela url={urlDaApi(r.qr_code_url)} nome={r.primeiro_nome} />}
+                {!r.whatsapp ? null : r.envio === 'erro' ? (
                   <Alert variant="warning" className="ta-pub-alerta text-start">
                     Seu cadastro está salvo, mas a mensagem está atrasada. Nossa equipe vai reenviar o QR Code. Não precisa se cadastrar de novo.
                   </Alert>
@@ -284,7 +336,7 @@ function TelaSucesso({ r }) {
             )}
             <div className="ta-pub-dica text-start">
               <MessageCircle size={22} aria-hidden="true" />
-              <span>No dia, abra a mensagem e <strong>mostre o QR Code ao motorista</strong> na hora de embarcar, na ida e na volta.</span>
+              <span>No dia, {r.whatsapp ? 'abra a mensagem' : 'abra a imagem salva'} e <strong>mostre o QR Code ao motorista</strong> na hora de embarcar, na ida e na volta.</span>
             </div>
           </Card.Body>
         </Card>

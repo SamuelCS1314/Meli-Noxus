@@ -7,6 +7,9 @@ export const POLITICA_VERSAO = '2026-12-17';
 
 const API_BASE = `${(import.meta.env.VITE_API_URL || '').replace(/\/$/, '')}/api`;
 
+// Endereço completo de um caminho devolvido pela API (ex.: /api/fretado/qr/<token>.png)
+export const urlDaApi = (caminho) => `${(import.meta.env.VITE_API_URL || '').replace(/\/$/, '')}${caminho}`;
+
 export const soDigitos = (v) => (v || '').replace(/\D/g, '');
 
 export function mascaraCpf(v) {

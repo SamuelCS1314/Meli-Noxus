@@ -1,6 +1,6 @@
 # Servidor do n8n + Evolution API com HTTPS automático (Caddy + Let's Encrypt).
 # Uso (no servidor, na pasta deste arquivo):
-#   1) cp .env.servidor.example .env   e preencha
+#   1) cp servidor.env.example .env   e preencha
 #   2) docker compose up -d
 # Requisitos: domínio com 2 subdomínios apontando (registro A) para o IP do servidor
 # e portas 80 e 443 liberadas no firewall.

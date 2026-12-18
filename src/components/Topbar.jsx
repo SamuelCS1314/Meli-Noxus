@@ -28,11 +28,6 @@ export default function Topbar({ searchTerm, onSearchChange, contagens }) {
         <span className="ta-logo-badge">
           <img src={logo} alt="" height={56} />
         </span>
-        <span>
-          mercado
-          <br />
-          livre
-        </span>
       </Link>
 
       <BuscaGlobal termo={searchTerm} onTermoChange={onSearchChange} />

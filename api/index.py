@@ -1441,6 +1441,9 @@ N8N_WEBHOOK_SECRET = os.getenv("N8N_WEBHOOK_SECRET", "")       # header X-Webhoo
 N8N_CALLBACK_SECRET = os.getenv("N8N_CALLBACK_SECRET", "")     # header X-Callback-Secret que o n8n manda de volta
 PUBLIC_API_URL = (os.getenv("PUBLIC_API_URL") or FRONT_URLS[0]).rstrip("/")  # base HTTPS pública do QR Code
 FRETADO_TIMEOUT_WEBHOOK = float(os.getenv("FRETADO_TIMEOUT_WEBHOOK", "10"))
+# Sem N8N_WEBHOOK_URL o sistema funciona no "modo sem WhatsApp": o QR Code aparece na tela
+# logo depois do cadastro (e na gestão), e nada é enviado nem marcado como erro.
+WHATSAPP_ATIVO = bool(N8N_WEBHOOK_URL and N8N_WEBHOOK_SECRET)
 
 MSG_INSTAVEL = "Sistema instável. Tente de novo em alguns minutos."
 
@@ -1466,7 +1469,9 @@ async def rpc_publico(funcao: str, corpo: dict):
 
 async def disparar_envio(id_participante: int, publico: bool = False) -> str:
     """Marca o envio como pendente, chama o n8n e, se o n8n falhar, marca como erro.
-    O cadastro continua salvo em qualquer caso. Devolve: pendente | erro | aguarde."""
+    O cadastro continua salvo em qualquer caso. Devolve: pendente | erro | aguarde | desligado."""
+    if not WHATSAPP_ATIVO:
+        return "desligado"
     dados = await rpc_publico("fretado_iniciar_envio", {
         "p_chave": API_RPC_SECRET, "p_id_participante": id_participante, "p_publico": publico,
     })
@@ -1526,6 +1531,12 @@ ERROS_CAMPO = {
 }
 
 
+@router.get("/fretado/config", tags=["Fretado (público)"])
+async def fretado_config():
+    """Diz às telas se o QR Code vai pelo WhatsApp ou só aparece na tela (modo sem WhatsApp)."""
+    return {"whatsapp": WHATSAPP_ATIVO}
+
+
 @router.get("/fretado/viagens", tags=["Fretado (público)"])
 async def fretado_viagens_publicas():
     """Viagens com cadastro aberto (evento + rota + pontos de embarque). Sem dados pessoais."""
@@ -1569,12 +1580,17 @@ async def fretado_cadastro(dados: CadastroFretado, request: Request):
     if resultado == "duplicado":
         # Não mostra nenhum dado de quem já está cadastrado. Reenvia para o WhatsApp do 1º cadastro.
         await disparar_envio(r["id_participante"], publico=True)
-        return {"status": "ja_cadastrado"}
+        return {"status": "ja_cadastrado", "whatsapp": WHATSAPP_ATIVO}
     if resultado != "criado":
         raise HTTPException(502, MSG_INSTAVEL)
 
     envio = await disparar_envio(r["id_participante"])
-    return {"status": "cadastrado", "envio": envio, "primeiro_nome": r["nome"].split(" ")[0]}
+    resposta = {"status": "cadastrado", "envio": envio, "primeiro_nome": r["nome"].split(" ")[0]}
+    if not WHATSAPP_ATIVO:
+        # Modo sem WhatsApp: o QR Code aparece na tela. Só quem acabou de se cadastrar recebe
+        # (nunca no cadastro duplicado, senão quem soubesse o CPF pegaria o QR de outra pessoa).
+        resposta.update(whatsapp=False, qr_code_url=f"/api/fretado/qr/{r['token']}.png")
+    return resposta
 
 
 @router.get("/fretado/qr/{token}.png", tags=["Fretado (público)"], include_in_schema=False)
@@ -1684,7 +1700,7 @@ async def gestao_viagens(token: str = Depends(pegar_token)):
 @router.get("/fretado/gestao/participantes", tags=["Fretado (gestão)"])
 async def gestao_participantes(id_evento: int, id_rota: int, token: str = Depends(pegar_token)):
     linhas = await banco("GET", "participantes_fretado", token, params={
-        "select": "id_participante,nome,cpf,telefone,email,criado_em,consentimento_em,"
+        "select": "id_participante,nome,cpf,telefone,email,criado_em,consentimento_em,token,"
                   "pontos_embarque(nome),envios_mensagem(status,tentativas,ultimo_erro,enviado_em,atualizado_em),"
                   "presencas(sentido,registrado_em,metodo)",
         "id_evento": f"eq.{id_evento}", "id_rota": f"eq.{id_rota}", "order": "nome",
@@ -1695,6 +1711,7 @@ async def gestao_participantes(id_evento: int, id_rota: int, token: str = Depend
         pres = {x["sentido"]: x for x in p.pop("presencas", None) or []}
         p["ida_em"] = (pres.get("ida") or {}).get("registrado_em")
         p["volta_em"] = (pres.get("volta") or {}).get("registrado_em")
+        p["qr_code_url"] = f"/api/fretado/qr/{p.pop('token')}.png"
     return linhas
 
 
@@ -1712,6 +1729,8 @@ async def _participante_visivel(id_participante: int, token: str):
 async def gestao_reenviar(id_participante: int, token: str = Depends(pegar_token)):
     _exigir_config_fretado()
     await _participante_visivel(id_participante, token)
+    if not WHATSAPP_ATIVO:
+        raise HTTPException(409, "O envio pelo WhatsApp não está configurado. Use o botão do QR Code para mostrar ou baixar a imagem.")
     envio = await disparar_envio(id_participante)
     if envio == "erro":
         raise HTTPException(502, "O n8n não respondeu. O envio ficou como 'erro'; tente de novo mais tarde.")
@@ -1722,6 +1741,8 @@ async def gestao_reenviar(id_participante: int, token: str = Depends(pegar_token
 async def gestao_reenviar_erros(id_evento: int, id_rota: int, token: str = Depends(pegar_token)):
     """Reenvia (até 50 por vez) os participantes da viagem cujo envio está como 'erro'."""
     _exigir_config_fretado()
+    if not WHATSAPP_ATIVO:
+        raise HTTPException(409, "O envio pelo WhatsApp não está configurado.")
     linhas = await banco("GET", "participantes_fretado", token, params={
         "select": "id_participante,envios_mensagem!inner(status)",
         "id_evento": f"eq.{id_evento}", "id_rota": f"eq.{id_rota}",
