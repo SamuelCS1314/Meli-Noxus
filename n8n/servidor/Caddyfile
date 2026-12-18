@@ -1,0 +1,8 @@
+# O Caddy pede e renova sozinho o certificado HTTPS (Let's Encrypt) de cada domínio.
+{$N8N_DOMINIO} {
+	reverse_proxy n8n:5678
+}
+
+{$EVOLUTION_DOMINIO} {
+	reverse_proxy evolution:8080
+}

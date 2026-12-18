@@ -1,0 +1,13 @@
+.venv
+node_modules
+dist
+.env
+__pycache__
+*.db
+supabase
+testar-api.ps1
+.env.local
+.vercel
+tests
+n8n
+docs

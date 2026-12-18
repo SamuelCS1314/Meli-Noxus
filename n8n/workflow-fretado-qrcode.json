@@ -1,0 +1,376 @@
+{
+  "name": "TA Hub - QR Code do fretado (WhatsApp Evolution API)",
+  "nodes": [
+    {
+      "parameters": {
+        "width": 520,
+        "height": 470,
+        "content": "## TA Hub · QR Code do fretado (WhatsApp via Evolution API)\n\n**Antes de ativar:**\n1. **Webhook - cadastro** → Credential: *Header Auth* com Name `X-Webhook-Secret` e Value = `N8N_WEBHOOK_SECRET` do TA Hub.\n2. **Configuração** → preencha `evolution_url`, `evolution_instancia` e `api_tahub_url` (sem barra no fim).\n3. **Enviar WhatsApp** → Credential: *Header Auth* com Name `apikey` e Value = chave da Evolution API.\n4. **Avisar TA Hub** (2 nós) → Credential: *Header Auth* com Name `X-Callback-Secret` e Value = `N8N_CALLBACK_SECRET`.\n5. Salve e ative (Publish/Active). Use a **Production URL** do webhook em `N8N_WEBHOOK_URL`.\n\nNenhum segredo fica neste arquivo: todos ficam nas credenciais do n8n."
+      },
+      "id": "3d3370a0-289f-4951-9b4b-c09acde17b69",
+      "name": "Leia-me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -440,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "fretado-qrcode",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "cd1e7e6c-8b0d-45d4-b58f-3db3fa25991f",
+      "name": "Webhook - cadastro",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "ba8e17f7-1e09-47ab-b70b-8fbb3793fcad"
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "include": "all",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6173b642-392c-4364-bfd9-3987959c73a5",
+              "name": "evolution_url",
+              "value": "https://evolution.seudominio.com.br",
+              "type": "string"
+            },
+            {
+              "id": "9db0a502-f177-414b-a012-b07058ad9b49",
+              "name": "evolution_instancia",
+              "value": "tahub-fretado",
+              "type": "string"
+            },
+            {
+              "id": "71102ea5-4390-4217-8beb-586161c82ca0",
+              "name": "api_tahub_url",
+              "value": "https://meli-noxus-phi.vercel.app",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "826daa98-d0c1-4731-b0e3-8cb6ca385800",
+      "name": "Configuração",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "81476b7c-a087-4f05-9bf1-19a200697ccb",
+              "leftValue": "={{ $json.body.evento }}",
+              "rightValue": "cadastro_confirmado",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "87ec6636-7c69-4383-bd1d-2d6647f99062",
+              "leftValue": "={{ $json.body.participante_id }}",
+              "rightValue": "^[0-9]+$",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            },
+            {
+              "id": "cde8f0c3-a259-4e0d-b187-1728b0dd6951",
+              "leftValue": "={{ $json.body.telefone }}",
+              "rightValue": "^\\+55[1-9]{2}9[0-9]{8}$",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            },
+            {
+              "id": "fd2a71a8-9551-4039-82b3-82787a2be037",
+              "leftValue": "={{ $json.body.qr_code_url }}",
+              "rightValue": "^https?://\\S+/api/fretado/qr/[0-9a-f]{64}\\.png$",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a0ab5648-f2cd-4cc6-bf93-306f57a82ccf",
+      "name": "Payload válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"recebido\": true } }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "08e1f59e-9b97-41a5-9b7b-a550f0cc2a11",
+      "name": "Responder 202 (recebido)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"erro\": \"payload inválido\" } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "7141a11a-57a1-4a0c-919d-b1ea4cd0bc49",
+      "name": "Responder 400 (payload inválido)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "amount": "={{ Math.floor(Math.random() * 6) + 3 }}",
+        "unit": "seconds"
+      },
+      "id": "da88dd03-ab9a-47ff-95e0-9907078d92d8",
+      "name": "Intervalo anti-bloqueio",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        200
+      ],
+      "webhookId": "ef672f21-b957-42a8-918a-516904eaa962"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "// Texto da mensagem (mude aqui se quiser). O QR Code vai como imagem.\nconst b = $('Configuração').item.json.body;\nconst primeiroNome = String(b.nome || '').trim().split(/\\s+/)[0] || '';\nreturn {\n  participante_id: Number(b.participante_id),\n  numero: String(b.telefone).replace(/\\D/g, ''),\n  qr_code_url: b.qr_code_url,\n  legenda: `Olá, ${primeiroNome}! Seu cadastro para ${b.viagem} está confirmado. ` +\n    'Apresente este QR Code ao motorista no embarque, na ida e na volta.\\n\\n' +\n    'Não compartilhe esta imagem: ela é só sua.',\n};"
+      },
+      "id": "d7c94f3f-5f4d-4aa8-932d-bb18ad182959",
+      "name": "Montar mensagem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuração').item.json.evolution_url.replace(/\\/$/, '') }}/message/sendMedia/{{ $('Configuração').item.json.evolution_instancia }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.numero, mediatype: 'image', mimetype: 'image/png', caption: $json.legenda, media: $json.qr_code_url, fileName: 'qrcode-embarque.png', delay: 1200 }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "ab5899a6-8dea-428c-a8bc-1f005f78f339",
+      "name": "Enviar WhatsApp (Evolution API)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuração').item.json.api_tahub_url.replace(/\\/$/, '') }}/api/fretado/n8n/status",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ participante_id: $('Montar mensagem').item.json.participante_id, status: 'enviado', id_mensagem: String(($json.key && $json.key.id) || '') }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "7b25eccc-01e1-4ab4-9244-bb7f0db99aa3",
+      "name": "Avisar TA Hub: enviado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuração').item.json.api_tahub_url.replace(/\\/$/, '') }}/api/fretado/n8n/status",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => { const bruto = String(($json.error && ($json.error.description || $json.error.message)) || $json.message || 'Falha no envio pela Evolution API'); const erro = /\"exists\\?\"?:\\s*false|exists.{0,4}false/i.test(bruto) ? 'Este número não tem WhatsApp. Confira o celular com o participante.' : bruto; return JSON.stringify({ participante_id: $('Montar mensagem').item.json.participante_id, status: 'erro', erro: erro.slice(0, 500) }); })() }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "11be27d9-1a54-496e-bfd3-943ec4c5e2c8",
+      "name": "Avisar TA Hub: erro",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        320
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Webhook - cadastro": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuração": {
+      "main": [
+        [
+          {
+            "node": "Payload válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Payload válido?": {
+      "main": [
+        [
+          {
+            "node": "Responder 202 (recebido)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 400 (payload inválido)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responder 202 (recebido)": {
+      "main": [
+        [
+          {
+            "node": "Intervalo anti-bloqueio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Intervalo anti-bloqueio": {
+      "main": [
+        [
+          {
+            "node": "Montar mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar mensagem": {
+      "main": [
+        [
+          {
+            "node": "Enviar WhatsApp (Evolution API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar WhatsApp (Evolution API)": {
+      "main": [
+        [
+          {
+            "node": "Avisar TA Hub: enviado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar TA Hub: erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

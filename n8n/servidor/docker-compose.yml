@@ -1,0 +1,94 @@
+# Servidor do n8n + Evolution API com HTTPS automático (Caddy + Let's Encrypt).
+# Uso (no servidor, na pasta deste arquivo):
+#   1) cp .env.servidor.example .env   e preencha
+#   2) docker compose up -d
+# Requisitos: domínio com 2 subdomínios apontando (registro A) para o IP do servidor
+# e portas 80 e 443 liberadas no firewall.
+name: tahub-fretado
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      N8N_DOMINIO: ${N8N_DOMINIO}
+      EVOLUTION_DOMINIO: ${EVOLUTION_DOMINIO}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [n8n, evolution]
+
+  n8n:
+    # Versão em que o workflow foi testado. Para atualizar, troque a tag e teste de novo.
+    image: n8nio/n8n:2.50.15
+    restart: unless-stopped
+    environment:
+      N8N_HOST: ${N8N_DOMINIO}
+      N8N_PROTOCOL: https
+      N8N_PORT: 5678
+      WEBHOOK_URL: https://${N8N_DOMINIO}/
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      GENERIC_TIMEZONE: America/Sao_Paulo
+      TZ: America/Sao_Paulo
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PROXY_HOPS: 1
+      # Guarda só as execuções com erro por 14 dias (menos dados pessoais armazenados)
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: 336
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+  evolution:
+    image: evoapicloud/evolution-api:v2.3.8
+    restart: unless-stopped
+    environment:
+      SERVER_URL: https://${EVOLUTION_DOMINIO}
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY}
+      DATABASE_ENABLED: "true"
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://evolution:${EVOLUTION_DB_SENHA}@evolution_db:5432/evolution?schema=public
+      DATABASE_CONNECTION_CLIENT_NAME: tahub_fretado
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "false"
+      DATABASE_SAVE_MESSAGE_UPDATE: "false"
+      DATABASE_SAVE_DATA_CONTACTS: "false"
+      DATABASE_SAVE_DATA_CHATS: "false"
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: redis://evolution_redis:6379/6
+      CACHE_REDIS_PREFIX_KEY: evolution
+      CACHE_LOCAL_ENABLED: "false"
+      LANGUAGE: pt-BR
+      DEL_INSTANCE: "false"
+    volumes:
+      - evolution_instances:/evolution/instances
+    depends_on: [evolution_db, evolution_redis]
+
+  evolution_db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: ${EVOLUTION_DB_SENHA}
+      POSTGRES_DB: evolution
+    volumes:
+      - evolution_pg:/var/lib/postgresql/data
+
+  evolution_redis:
+    image: redis:7
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - evolution_redis:/data
+
+volumes:
+  caddy_data:
+  caddy_config:
+  n8n_data:
+  evolution_instances:
+  evolution_pg:
+  evolution_redis:
